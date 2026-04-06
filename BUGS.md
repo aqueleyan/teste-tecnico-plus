@@ -302,45 +302,6 @@ Na tela de detalhes do veículo, não existia forma de cadastrar um novo débito
 
 ---
 
-## M5 — Elevação de qualidade do modal e página de detalhes (nível sênior)
-
-**Localização:** `frontend/src/components/NovoDebitoModal.tsx`, `frontend/src/components/DebitosList.tsx`, `frontend/src/app/veiculo/[placa]/page.tsx`
-
-**Descrição:**
-Após implementação da funcionalidade 2.7, uma revisão de código identificou gaps de acessibilidade, tipagem fraca de erros, ausência de confirmação antes de ações destrutivas e um bug de sincronização de estado interno.
-
-**O que foi implementado:**
-
-1. **Acessibilidade (a11y) no modal:**
-   - `role="dialog"`, `aria-modal="true"`, `aria-labelledby` apontando para o título
-   - Focus trap: Tab/Shift+Tab circula entre os elementos focáveis dentro do modal
-   - Auto-focus no primeiro input ao abrir o modal
-   - Restauração de foco ao elemento anterior ao fechar
-   - `aria-invalid` e `aria-describedby` em todos os inputs com erro de validação, com IDs correspondentes nos `<p>` de erro
-   - Props `ariaInvalid`/`ariaDescribedBy` adicionadas aos componentes `InputPercentual` e `InputData`
-   - PrimeReact `InputNumber`: ARIA via prop `pt` (passthrough)
-
-2. **Confirmação inline antes de quitar débito:**
-   - Botão "Quitar" agora exige dois cliques: primeiro mostra "Confirmar" + "Cancelar", segundo executa a ação
-   - Trocar de débito reseta a confirmação anterior
-
-3. **Tipagem com AxiosError:**
-   - Substituído cast manual `(err as { response?: ... })` por `err instanceof AxiosError` no modal e na page
-   - Import explícito de `AxiosError` do pacote `axios`
-
-4. **Error handling centralizado do `quitarDebito`:**
-   - `api.patch` agora tem try/catch próprio com toast de erro e re-throw (para que `DebitosList` também detecte a falha)
-
-5. **Fix de sincronização do `InputPercentual`:**
-   - `useEffect` agora sincroniza o estado interno `digitos` para qualquer mudança de `value`, não apenas `null`
-
-**Arquivos modificados:**
-- `frontend/src/components/NovoDebitoModal.tsx`
-- `frontend/src/components/DebitosList.tsx`
-- `frontend/src/app/veiculo/[placa]/page.tsx`
-
----
-
 ## M1 — Testes unitários para `calcularTotais` em `DebitoService`
 
 **Localização:** `backend-nest/src/debito/aplicacao/service/Debito.service.spec.ts` (novo)
@@ -510,6 +471,51 @@ O frontend tratava erros de forma inconsistente: mensagens genéricas inline em 
 - `frontend/src/components/VeiculoCard.tsx` (toast + indicador visual de erro)
 - `frontend/src/components/DebitosList.tsx` (toast sucesso/erro ao quitar)
 - `frontend/src/app/veiculo/[placa]/page.tsx` (toast aviso no refetch pós-quitar)
+
+---
+
+## M5 — Elevação de qualidade do modal e página de detalhes (nível sênior)
+
+**Localização:** `frontend/src/components/NovoDebitoModal.tsx`, `frontend/src/components/DebitosList.tsx`, `frontend/src/app/veiculo/[placa]/page.tsx`
+
+**Descrição:**
+Após implementação da funcionalidade 2.7, uma revisão de código identificou gaps de acessibilidade, tipagem fraca de erros, ausência de confirmação antes de ações destrutivas e um bug de sincronização de estado interno.
+
+**O que foi implementado:**
+
+1. **Acessibilidade (a11y) no modal:**
+   - `role="dialog"`, `aria-modal="true"`, `aria-labelledby` apontando para o título
+   - Focus trap: Tab/Shift+Tab circula entre os elementos focáveis dentro do modal
+   - Auto-focus no primeiro input ao abrir o modal
+   - Restauração de foco ao elemento anterior ao fechar
+   - `aria-invalid` e `aria-describedby` em todos os inputs com erro de validação, com IDs correspondentes nos `<p>` de erro
+   - Props `ariaInvalid`/`ariaDescribedBy` adicionadas aos componentes `InputMoeda` e `InputData`
+   - PrimeReact `InputNumber`: ARIA via prop `pt` (passthrough)
+
+2. **Confirmação inline antes de quitar débito:**
+   - Botão "Quitar" agora exige dois cliques: primeiro mostra "Confirmar" + "Cancelar", segundo executa a ação
+   - Trocar de débito reseta a confirmação anterior
+
+3. **Tipagem com AxiosError:**
+   - Substituído cast manual `(err as { response?: ... })` por `err instanceof AxiosError` no modal e na page
+   - Import explícito de `AxiosError` do pacote `axios`
+
+4. **Error handling centralizado do `quitarDebito`:**
+   - `api.patch` agora tem try/catch próprio com toast de erro e re-throw (para que `DebitosList` também detecte a falha)
+
+5. **Fix de sincronização do `InputMoeda`:**
+   - `useEffect` agora sincroniza o estado interno `digitos` para qualquer mudança de `value`, não apenas `null`
+
+6. **Troca de componentes de input (Valor ↔ Percentuais):**
+   - Campo Valor: trocado `InputNumber` (PrimeReact) pelo componente customizado `InputMoeda` (edição "centavos primeiro")
+   - Campos Multa (%) e Juros (%): trocados `InputPercentual` pelo `InputNumber` (PrimeReact) com `suffix="%"`, `min=0`, `max=100`
+   - Status `VENCIDO` enviado automaticamente quando a data de vencimento é anterior à data atual
+
+**Arquivos modificados:**
+- `frontend/src/components/NovoDebitoModal.tsx`
+- `frontend/src/components/DebitosList.tsx`
+- `frontend/src/app/veiculo/[placa]/page.tsx`
+- `frontend/src/lib/api.ts`
 
 ---
 

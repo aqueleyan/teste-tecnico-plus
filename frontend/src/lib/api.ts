@@ -86,4 +86,5 @@ export interface CriarDebitoPayload {
   vencimento: string;
   percentualMulta?: number;
   percentualJuros?: number;
+  status?: 'PENDENTE' | 'VENCIDO';
 }

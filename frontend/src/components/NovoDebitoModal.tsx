@@ -42,7 +42,7 @@ function formatarDataParaAPI(data: Date): string {
   return `${data.getFullYear()}-${pad(data.getMonth() + 1)}-${pad(data.getDate())}`;
 }
 
-function InputPercentual({ value, onChange, placeholder, className, ariaInvalid, ariaDescribedBy }: {
+function InputMoeda({ value, onChange, placeholder, className, ariaInvalid, ariaDescribedBy }: {
   value: number | null;
   onChange: (v: number | null) => void;
   placeholder?: string;
@@ -68,13 +68,13 @@ function InputPercentual({ value, onChange, placeholder, className, ariaInvalid,
       onChange(null);
       return;
     }
-    const limitado = raw.slice(0, 5);
+    const limitado = raw.slice(0, 10);
     setDigitos(limitado);
     onChange(parseInt(limitado, 10) / 100);
   }
 
   const textoExibido = digitos
-    ? (parseInt(digitos, 10) / 100).toFixed(2).replace('.', ',') + '%'
+    ? 'R$ ' + (parseInt(digitos, 10) / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
     : '';
 
   return (
@@ -322,6 +322,11 @@ export default function NovoDebitoModal({ aberto, veiculoId, onFechar, onSucesso
 
     setEnviando(true);
     try {
+      const hoje = new Date();
+      hoje.setHours(0, 0, 0, 0);
+      const vencimentoLimpo = new Date(vencimento!);
+      vencimentoLimpo.setHours(0, 0, 0, 0);
+
       const payload: CriarDebitoPayload = {
         veiculoId,
         tipo,
@@ -330,6 +335,7 @@ export default function NovoDebitoModal({ aberto, veiculoId, onFechar, onSucesso
         vencimento: formatarDataParaAPI(vencimento!),
         percentualMulta: percentualMulta ?? 0,
         percentualJuros: percentualJuros ?? 0,
+        ...(vencimentoLimpo < hoje && { status: 'VENCIDO' }),
       };
 
       await api.post(`${API_PREFIX}/debitos`, payload);
@@ -407,21 +413,15 @@ export default function NovoDebitoModal({ aberto, veiculoId, onFechar, onSucesso
           {/* Valor */}
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">Valor <span className="text-red-500">*</span></label>
-            <InputNumber
+            <InputMoeda
               value={valor}
-              onValueChange={(e) => setValor(e.value ?? null)}
-              mode="currency"
-              currency="BRL"
-              locale="pt-BR"
-              minFractionDigits={2}
-              maxFractionDigits={2}
-              min={0}
+              onChange={setValor}
               placeholder="R$ 0,00"
-              className="w-full"
-              inputClassName={`w-full border rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 ${
+              ariaInvalid={!!erros.valor}
+              ariaDescribedBy={erros.valor ? 'erro-valor' : undefined}
+              className={`w-full border rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 ${
                 erros.valor ? 'border-red-500' : 'border-gray-300'
               }`}
-              pt={{ input: { root: { 'aria-invalid': !!erros.valor || undefined, 'aria-describedby': erros.valor ? 'erro-valor' : undefined } } }}
             />
             {erros.valor && <p id="erro-valor" className="text-xs text-red-500 mt-1">{erros.valor}</p>}
           </div>
@@ -443,29 +443,43 @@ export default function NovoDebitoModal({ aberto, veiculoId, onFechar, onSucesso
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Multa (%)</label>
-              <InputPercentual
+              <InputNumber
                 value={percentualMulta}
-                onChange={setPercentualMulta}
+                onValueChange={(e) => setPercentualMulta(e.value ?? null)}
+                mode="decimal"
+                suffix="%"
+                locale="pt-BR"
+                minFractionDigits={2}
+                maxFractionDigits={2}
+                min={0}
+                max={100}
                 placeholder="0,00%"
-                ariaInvalid={!!erros.percentualMulta}
-                ariaDescribedBy={erros.percentualMulta ? 'erro-percentual-multa' : undefined}
-                className={`w-full border rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 ${
+                className="w-full"
+                inputClassName={`w-full border rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 ${
                   erros.percentualMulta ? 'border-red-500' : 'border-gray-300'
                 }`}
+                pt={{ input: { root: { 'aria-invalid': !!erros.percentualMulta || undefined, 'aria-describedby': erros.percentualMulta ? 'erro-percentual-multa' : undefined } } }}
               />
               {erros.percentualMulta && <p id="erro-percentual-multa" className="text-xs text-red-500 mt-1">{erros.percentualMulta}</p>}
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Juros (%)</label>
-              <InputPercentual
+              <InputNumber
                 value={percentualJuros}
-                onChange={setPercentualJuros}
+                onValueChange={(e) => setPercentualJuros(e.value ?? null)}
+                mode="decimal"
+                suffix="%"
+                locale="pt-BR"
+                minFractionDigits={2}
+                maxFractionDigits={2}
+                min={0}
+                max={100}
                 placeholder="0,00%"
-                ariaInvalid={!!erros.percentualJuros}
-                ariaDescribedBy={erros.percentualJuros ? 'erro-percentual-juros' : undefined}
-                className={`w-full border rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 ${
+                className="w-full"
+                inputClassName={`w-full border rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 ${
                   erros.percentualJuros ? 'border-red-500' : 'border-gray-300'
                 }`}
+                pt={{ input: { root: { 'aria-invalid': !!erros.percentualJuros || undefined, 'aria-describedby': erros.percentualJuros ? 'erro-percentual-juros' : undefined } } }}
               />
               {erros.percentualJuros && <p id="erro-percentual-juros" className="text-xs text-red-500 mt-1">{erros.percentualJuros}</p>}
             </div>
