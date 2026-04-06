@@ -296,6 +296,31 @@ Na tela de detalhes do veículo, não existia forma de cadastrar um novo débito
 - `frontend/src/app/globals.css` (imports PrimeReact + estilos do calendário)
 - `frontend/package.json` (dependências `primereact`, `primeicons`)
 
+## 2.8 — Cadastro de novo veículo via modal (frontend)
+
+**Localização:** `frontend/src/components/NovoVeiculoModal.tsx` (novo) e `frontend/src/app/page.tsx`
+
+**Descrição:**
+Na tela de listagem de veículos (rota `/`), não existia forma de cadastrar um novo veículo pelo frontend — somente via API direta.
+
+**O que foi implementado:**
+1. Botão "+ Novo Veículo" ao lado do título "Veículos" na tela de listagem
+2. Modal com formulário completo: placa (input com `maxLength={7}`, uppercase automático, `font-mono`), RENAVAM, proprietário, modelo, ano (`InputNumber` PrimeReact sem agrupamento, min 1950, max ano atual + 1) e cor
+3. Validação client-side: todos os campos obrigatórios (com asterisco `*`), regex de placa (`ABC1234` ou `ABC1D23`), range de ano
+4. Acessibilidade completa: `role="dialog"`, `aria-modal`, `aria-labelledby`, focus trap (Tab/Shift+Tab), auto-focus no primeiro input, restauração de foco ao fechar, `aria-invalid`/`aria-describedby` em todos os inputs com erro
+5. Tratamento de erro diferenciado: 409 → "Placa já cadastrada", 400 → mensagem do backend, outros → genérico via toast
+6. UX do modal: fecha com Esc, click no backdrop, lock de scroll com compensação de scrollbar
+7. Após cadastro com sucesso: estado "Redirecionando..." com spinner (formulário substituído por loading), navegação automática para `/veiculo/[placa]` — modal permanece montado durante a navegação para evitar flash da listagem
+8. Bloqueio de interação durante envio e redirecionamento (Esc e backdrop desabilitados)
+9. Interface `CriarVeiculoPayload` adicionada em `api.ts` com tipagem alinhada ao DTO do backend
+
+**Arquivos criados:**
+- `frontend/src/components/NovoVeiculoModal.tsx`
+
+**Arquivos modificados:**
+- `frontend/src/app/page.tsx` (botão, modal, redirecionamento no `onSucesso`)
+- `frontend/src/lib/api.ts` (interface `CriarVeiculoPayload`)
+
 ---
 
 # Melhorias

@@ -88,3 +88,12 @@ export interface CriarDebitoPayload {
   percentualJuros?: number;
   status?: 'PENDENTE' | 'VENCIDO';
 }
+
+export interface CriarVeiculoPayload {
+  placa: string;
+  renavam: string;
+  proprietario: string;
+  modelo: string;
+  ano: number;
+  cor: string;
+}

@@ -7,6 +7,7 @@ import { estaAutenticado } from '@/lib/auth';
 import Header from '@/components/Header';
 import VeiculoCard from '@/components/VeiculoCard';
 import Paginacao from '@/components/Paginacao';
+import NovoVeiculoModal from '@/components/NovoVeiculoModal';
 
 export default function HomePage() {
   const router = useRouter();
@@ -14,10 +15,8 @@ export default function HomePage() {
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState('');
   const [busca, setBusca] = useState('');
+  const [modalAberto, setModalAberto] = useState(false);
 
-  // FEATURE FALTANDO: Os estados de paginação abaixo existem mas não há componente
-  // de paginação implementado. A API retorna { data, total, page, limit }
-  // mas o frontend ignora `total` e não oferece navegação entre páginas.
   const [paginaAtual, setPaginaAtual] = useState(1);
   const [totalRegistros, setTotalRegistros] = useState(0);
   const LIMITE = 6;
@@ -65,6 +64,12 @@ export default function HomePage() {
             <h2 className="text-2xl font-bold text-gray-800">Veículos</h2>
             <p className="text-sm text-gray-500 mt-0.5">{totalRegistros} veículos cadastrados</p>
           </div>
+          <button
+            onClick={() => setModalAberto(true)}
+            className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 transition-colors"
+          >
+            + Novo Veículo
+          </button>
         </div>
 
         <div className="mb-4">
@@ -102,6 +107,14 @@ export default function HomePage() {
             )}
           </>
         )}
+
+        <NovoVeiculoModal
+          aberto={modalAberto}
+          onFechar={() => setModalAberto(false)}
+          onSucesso={(placa) => {
+            router.push(`/veiculo/${placa}`);
+          }}
+        />
       </main>
 
       <footer className="sticky bottom-0 border-t border-gray-200 bg-white/90 py-3 backdrop-blur">
