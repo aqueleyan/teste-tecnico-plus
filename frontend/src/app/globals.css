@@ -1,3 +1,7 @@
+@import 'primereact/resources/themes/lara-light-blue/theme.css';
+@import 'primereact/resources/primereact.min.css';
+@import 'primeicons/primeicons.css';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -19,4 +23,27 @@
   .toast-progresso {
     animation: none;
   }
+}
+
+/* Reduzir tamanho do calendário PrimeReact */
+.p-datepicker {
+  font-size: 0.875rem;
+  padding: 0.5rem;
+}
+
+.p-datepicker table td {
+  padding: 0.15rem;
+}
+
+.p-datepicker table td > span {
+  width: 2rem;
+  height: 2rem;
+}
+
+.p-datepicker .p-datepicker-header {
+  padding: 0.25rem 0;
+}
+
+.p-datepicker .p-datepicker-title .p-datepicker-month {
+  margin-right: 0.375rem;
 }

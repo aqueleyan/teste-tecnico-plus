@@ -267,9 +267,77 @@ Na tela de detalhes do veículo, a lista de débitos não oferecia nenhuma açã
 - `frontend/src/components/DebitosList.tsx`
 - `frontend/src/app/veiculo/[placa]/page.tsx`
 
+## 2.7 — Cadastro de novo débito via modal (frontend)
+
+**Localização:** `frontend/src/components/NovoDebitoModal.tsx` (novo) e `frontend/src/app/veiculo/[placa]/page.tsx`
+
+**Descrição:**
+Na tela de detalhes do veículo, não existia forma de cadastrar um novo débito pelo frontend — somente via API direta. O usuário precisava sair da interface para registrar débitos.
+
+**O que foi implementado:**
+1. Botão "+ Novo Débito" na seção de débitos da tela de detalhes do veículo
+2. Modal com formulário completo: tipo (select), descrição, valor (InputNumber com máscara monetária BRL via PrimeReact), vencimento (input com máscara dd/mm/aaaa + calendário popup via PrimeReact Calendar), percentual de multa e juros (inputs com máscara percentual)
+3. Validação client-side com feedback visual por campo (borda vermelha + mensagem de erro)
+4. Indicação de campos obrigatórios com asterisco vermelho (Tipo, Descrição, Valor, Vencimento) — campos opcionais (Multa %, Juros %) sem asterisco
+5. Estado de envio (`enviando`) desabilita botões e impede duplo submit
+6. Tratamento de erro diferenciado: 400 mostra mensagem do backend, outros erros mostram mensagem genérica via toast
+7. Ao cadastrar com sucesso: toast de confirmação, reset do formulário e recarregamento da lista de débitos
+8. UX do modal: fecha com Esc, click no backdrop, lock de scroll com compensação de scrollbar
+9. Componentes auxiliares: `InputPercentual` (máscara de percentual), `InputData` (máscara de data + calendar popup via portal), `CalendarPopup` (posicionamento absoluto via portal)
+10. Dependências adicionadas: `primereact` e `primeicons` para InputNumber e Calendar
+11. Interface `CriarDebitoPayload` adicionada em `api.ts` com tipagem alinhada ao DTO do backend
+
+**Arquivos criados:**
+- `frontend/src/components/NovoDebitoModal.tsx`
+
+**Arquivos modificados:**
+- `frontend/src/app/veiculo/[placa]/page.tsx` (botão, modal, `recarregarDebitos`)
+- `frontend/src/lib/api.ts` (interface `CriarDebitoPayload`)
+- `frontend/src/app/globals.css` (imports PrimeReact + estilos do calendário)
+- `frontend/package.json` (dependências `primereact`, `primeicons`)
+
 ---
 
 # Melhorias
+
+---
+
+## M5 — Elevação de qualidade do modal e página de detalhes (nível sênior)
+
+**Localização:** `frontend/src/components/NovoDebitoModal.tsx`, `frontend/src/components/DebitosList.tsx`, `frontend/src/app/veiculo/[placa]/page.tsx`
+
+**Descrição:**
+Após implementação da funcionalidade 2.7, uma revisão de código identificou gaps de acessibilidade, tipagem fraca de erros, ausência de confirmação antes de ações destrutivas e um bug de sincronização de estado interno.
+
+**O que foi implementado:**
+
+1. **Acessibilidade (a11y) no modal:**
+   - `role="dialog"`, `aria-modal="true"`, `aria-labelledby` apontando para o título
+   - Focus trap: Tab/Shift+Tab circula entre os elementos focáveis dentro do modal
+   - Auto-focus no primeiro input ao abrir o modal
+   - Restauração de foco ao elemento anterior ao fechar
+   - `aria-invalid` e `aria-describedby` em todos os inputs com erro de validação, com IDs correspondentes nos `<p>` de erro
+   - Props `ariaInvalid`/`ariaDescribedBy` adicionadas aos componentes `InputPercentual` e `InputData`
+   - PrimeReact `InputNumber`: ARIA via prop `pt` (passthrough)
+
+2. **Confirmação inline antes de quitar débito:**
+   - Botão "Quitar" agora exige dois cliques: primeiro mostra "Confirmar" + "Cancelar", segundo executa a ação
+   - Trocar de débito reseta a confirmação anterior
+
+3. **Tipagem com AxiosError:**
+   - Substituído cast manual `(err as { response?: ... })` por `err instanceof AxiosError` no modal e na page
+   - Import explícito de `AxiosError` do pacote `axios`
+
+4. **Error handling centralizado do `quitarDebito`:**
+   - `api.patch` agora tem try/catch próprio com toast de erro e re-throw (para que `DebitosList` também detecte a falha)
+
+5. **Fix de sincronização do `InputPercentual`:**
+   - `useEffect` agora sincroniza o estado interno `digitos` para qualquer mudança de `value`, não apenas `null`
+
+**Arquivos modificados:**
+- `frontend/src/components/NovoDebitoModal.tsx`
+- `frontend/src/components/DebitosList.tsx`
+- `frontend/src/app/veiculo/[placa]/page.tsx`
 
 ---
 

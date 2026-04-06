@@ -33,11 +33,13 @@ function formatarData(dataStr: string): string {
 
 export default function DebitosList({ debitos, onQuitar }: Props) {
   const [quitando, setQuitando] = useState<number | null>(null);
+  const [confirmandoId, setConfirmandoId] = useState<number | null>(null);
   const [mensagem, setMensagem] = useState<{ id: number; tipo: 'sucesso' | 'erro'; texto: string } | null>(null);
   const { mostrarToast } = useToast();
 
   async function handleQuitar(id: number) {
     if (!onQuitar) return;
+    setConfirmandoId(null);
     setQuitando(id);
     setMensagem(null);
     try {
@@ -104,13 +106,36 @@ export default function DebitosList({ debitos, onQuitar }: Props) {
               )}
 
               {debito.status !== 'PAGO' && onQuitar && (
-                <button
-                  onClick={() => handleQuitar(debito.id)}
-                  disabled={quitando === debito.id}
-                  className="mt-5 rounded-md bg-green-600 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  <span className="mb-px inline-block">{quitando === debito.id ? 'Quitando...' : 'Quitar'}</span>
-                </button>
+                quitando === debito.id ? (
+                  <button
+                    disabled
+                    className="mt-5 rounded-md bg-green-600 px-3 py-1.5 text-sm font-medium text-white opacity-50 cursor-not-allowed"
+                  >
+                    Quitando...
+                  </button>
+                ) : confirmandoId === debito.id ? (
+                  <div className="mt-5 flex gap-2">
+                    <button
+                      onClick={() => handleQuitar(debito.id)}
+                      className="rounded-md bg-green-600 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-green-700"
+                    >
+                      Confirmar
+                    </button>
+                    <button
+                      onClick={() => setConfirmandoId(null)}
+                      className="rounded-md bg-white px-3 py-1.5 text-sm font-medium text-gray-700 border border-gray-300 transition-colors hover:bg-gray-50"
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    onClick={() => setConfirmandoId(debito.id)}
+                    className="mt-5 rounded-md bg-green-600 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-green-700"
+                  >
+                    Quitar
+                  </button>
+                )
               )}
 
               {mensagem?.id === debito.id && (

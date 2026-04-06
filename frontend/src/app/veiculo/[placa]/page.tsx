@@ -2,11 +2,13 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter, useParams } from 'next/navigation';
+import { AxiosError } from 'axios';
 import api, { API_PREFIX, Veiculo, DebitoCalculado } from '@/lib/api';
 import { estaAutenticado } from '@/lib/auth';
 import { useToast } from '@/contexts/ToastContext';
 import Header from '@/components/Header';
 import DebitosList from '@/components/DebitosList';
+import NovoDebitoModal from '@/components/NovoDebitoModal';
 import Link from 'next/link';
 
 export default function VeiculoPage() {
@@ -18,6 +20,7 @@ export default function VeiculoPage() {
   const [debitos, setDebitos] = useState<DebitoCalculado[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState('');
+  const [modalAberto, setModalAberto] = useState(false);
   const { mostrarToast } = useToast();
 
   useEffect(() => {
@@ -35,7 +38,7 @@ export default function VeiculoPage() {
         setVeiculo(resVeiculo.data);
         setDebitos(resDebitos.data);
       } catch (err: unknown) {
-        const status = (err as { response?: { status?: number } })?.response?.status;
+        const status = err instanceof AxiosError ? err.response?.status : undefined;
         setErro(status === 404 ? 'Veículo não encontrado' : 'Erro ao carregar dados');
       } finally {
         setCarregando(false);
@@ -48,13 +51,25 @@ export default function VeiculoPage() {
   const debitosPendentes = debitos.filter((d) => d.status !== 'PAGO');
   const valorTotal = debitosPendentes.reduce((acc, d) => acc + d.valorTotal, 0);
 
+  async function recarregarDebitos() {
+    const { data } = await api.get<DebitoCalculado[]>(
+      `${API_PREFIX}/debitos/veiculo/${placa}`
+    );
+    setDebitos(data);
+  }
+
   async function quitarDebito(id: number) {
-    await api.patch(`${API_PREFIX}/debitos/${id}/quitar`);
     try {
-      const { data } = await api.get<DebitoCalculado[]>(
-        `${API_PREFIX}/debitos/veiculo/${placa}`
-      );
-      setDebitos(data);
+      await api.patch(`${API_PREFIX}/debitos/${id}/quitar`);
+    } catch (err: unknown) {
+      const mensagem = err instanceof AxiosError
+        ? err.response?.data?.mensagem || 'Erro ao quitar débito.'
+        : 'Erro ao quitar débito.';
+      mostrarToast('erro', mensagem);
+      throw err;
+    }
+    try {
+      await recarregarDebitos();
     } catch {
       mostrarToast('aviso', 'Débito quitado, mas houve erro ao atualizar a lista.');
     }
@@ -106,8 +121,26 @@ export default function VeiculoPage() {
             </div>
 
             {/* Lista de débitos */}
-            <h3 className="text-lg font-semibold text-gray-700 mb-3">Débitos</h3>
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-lg font-semibold text-gray-700">Débitos</h3>
+              <button
+                onClick={() => setModalAberto(true)}
+                className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 transition-colors"
+              >
+                + Novo Débito
+              </button>
+            </div>
             <DebitosList debitos={debitos} onQuitar={quitarDebito} />
+
+            <NovoDebitoModal
+              aberto={modalAberto}
+              veiculoId={veiculo.id}
+              onFechar={() => setModalAberto(false)}
+              onSucesso={() => {
+                setModalAberto(false);
+                recarregarDebitos();
+              }}
+            />
           </>
         ) : null}
       </main>

@@ -77,3 +77,13 @@ export interface RespostaPaginada<T> {
   page: number;
   limit: number;
 }
+
+export interface CriarDebitoPayload {
+  veiculoId: number;
+  tipo: 'IPVA' | 'MULTA' | 'LICENCIAMENTO' | 'DPVAT';
+  descricao: string;
+  valor: number;
+  vencimento: string;
+  percentualMulta?: number;
+  percentualJuros?: number;
+}
