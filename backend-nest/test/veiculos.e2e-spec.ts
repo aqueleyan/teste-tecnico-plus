@@ -1,6 +1,14 @@
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { criarAppTeste, limparBanco, loginComoAdmin } from './setup-e2e';
+import {
+  PLACA_INEXISTENTE,
+  PLACAS_INVALIDAS,
+  MENSAGEM_PLACA_INVALIDA,
+  verificarFormatoRespostaErro,
+  verificarEstruturaVeiculo,
+  verificarEstruturaPaginacao,
+} from './helpers';
 
 // ─── Constantes ──────────────────────────────────────────────────────────────
 
@@ -23,8 +31,6 @@ const VEICULO_SEED_MERCOSUL = {
   cor: 'Azul',
 };
 
-const PLACA_INEXISTENTE = 'ZZZ0000';
-
 const VEICULO_NOVO_VALIDO = {
   placa: 'ZZZ9A99',
   renavam: '99988877766',
@@ -34,20 +40,6 @@ const VEICULO_NOVO_VALIDO = {
   cor: 'Verde',
 };
 
-const PLACAS_INVALIDAS = [
-  { valor: '123ABCD', descricao: 'números antes de letras' },
-  { valor: 'AB12345', descricao: 'apenas 2 letras iniciais' },
-  { valor: 'ABCD123', descricao: '4 letras iniciais' },
-  { valor: 'ABC-1234', descricao: 'contém hífen' },
-  { valor: '12345', descricao: 'apenas dígitos' },
-  { valor: 'A1B2C3D', descricao: 'letras e dígitos alternados' },
-];
-
-const MENSAGEM_PLACA_INVALIDA = 'Placa inválida. Formatos aceitos: ABC1234 ou ABC1D23';
-
-const CAMPOS_VEICULO = ['id', 'placa', 'renavam', 'proprietario', 'modelo', 'ano', 'cor', 'criadoEm'] as const;
-const CAMPOS_LISTAGEM = ['data', 'total', 'page', 'limit'] as const;
-
 const ANO_ATUAL = new Date().getFullYear();
 
 const ROTAS_VEICULOS = [
@@ -55,52 +47,6 @@ const ROTAS_VEICULOS = [
   { metodo: 'get' as const, caminho: '/v1/veiculos/ABC1234' },
   { metodo: 'post' as const, caminho: '/v1/veiculos' },
 ];
-
-// ─── Helpers ─────────────────────────────────────────────────────────────────
-
-function verificarFormatoRespostaErro(
-  corpo: Record<string, unknown>,
-  codigoEsperado: number,
-): void {
-  expect(corpo).toHaveProperty('codigoStatus', codigoEsperado);
-  expect(corpo).toHaveProperty('erro');
-  expect(corpo).toHaveProperty('mensagem');
-  expect(corpo).toHaveProperty('caminho');
-  expect(corpo).toHaveProperty('metodo');
-  expect(corpo).toHaveProperty('timestamp');
-
-  expect(typeof corpo.erro).toBe('string');
-  expect(typeof corpo.caminho).toBe('string');
-  expect(typeof corpo.metodo).toBe('string');
-  expect(typeof corpo.timestamp).toBe('string');
-  expect(new Date(corpo.timestamp as string).toISOString()).toBe(corpo.timestamp);
-}
-
-function verificarEstruturaVeiculo(veiculo: Record<string, unknown>): void {
-  for (const campo of CAMPOS_VEICULO) {
-    expect(veiculo).toHaveProperty(campo);
-  }
-
-  expect(typeof veiculo.id).toBe('number');
-  expect(typeof veiculo.placa).toBe('string');
-  expect(typeof veiculo.renavam).toBe('string');
-  expect(typeof veiculo.proprietario).toBe('string');
-  expect(typeof veiculo.modelo).toBe('string');
-  expect(typeof veiculo.ano).toBe('number');
-  expect(typeof veiculo.cor).toBe('string');
-  expect(typeof veiculo.criadoEm).toBe('string');
-}
-
-function verificarEstruturaPaginacao(corpo: Record<string, unknown>): void {
-  for (const campo of CAMPOS_LISTAGEM) {
-    expect(corpo).toHaveProperty(campo);
-  }
-
-  expect(Array.isArray(corpo.data)).toBe(true);
-  expect(typeof corpo.total).toBe('number');
-  expect(typeof corpo.page).toBe('number');
-  expect(typeof corpo.limit).toBe('number');
-}
 
 // ─── Testes ──────────────────────────────────────────────────────────────────
 

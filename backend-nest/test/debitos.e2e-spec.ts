@@ -1,24 +1,21 @@
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { criarAppTeste, limparBanco, loginComoAdmin } from './setup-e2e';
+import {
+  PLACA_INEXISTENTE,
+  ID_INEXISTENTE,
+  PLACAS_INVALIDAS,
+  MENSAGEM_PLACA_INVALIDA,
+  criarVeiculoViaApi,
+  criarDebitoViaApi,
+  verificarEstruturaDebitoCalculado,
+  verificarFormatoRespostaErro,
+  verificarSchemaEstrito,
+  SCHEMA_RESUMO,
+  SCHEMA_DEBITO_CALCULADO_COM_VEICULO,
+} from './helpers';
 
 // ─── Constantes ──────────────────────────────────────────────────────────────
-
-const PLACA_INEXISTENTE = 'ZZZ0000';
-const ID_INEXISTENTE = 999999;
-
-const PLACAS_INVALIDAS = [
-  { valor: '123ABCD', descricao: 'numeros antes de letras' },
-  { valor: 'ABCD123', descricao: '4 letras iniciais' },
-  { valor: 'ABC-1234', descricao: 'contem hifen' },
-];
-
-const MENSAGEM_PLACA_INVALIDA = 'Placa inválida. Formatos aceitos: ABC1234 ou ABC1D23';
-
-const CAMPOS_DEBITO_CALCULADO = [
-  'id', 'tipo', 'descricao', 'valor', 'percentualMulta', 'percentualJuros',
-  'vencimento', 'status', 'criadoEm', 'veiculoId', 'valorMulta', 'valorJuros', 'valorTotal',
-] as const;
 
 const TIPOS_DEBITO = ['IPVA', 'MULTA', 'LICENCIAMENTO', 'DPVAT'] as const;
 const STATUS_DEBITO = ['PENDENTE', 'PAGO', 'VENCIDO'] as const;
@@ -31,104 +28,6 @@ const ROTAS_DEBITOS = [
   { metodo: 'patch' as const, caminho: '/v1/debitos/1/status' },
   { metodo: 'patch' as const, caminho: '/v1/debitos/1/quitar' },
 ];
-
-// ─── Helpers ─────────────────────────────────────────────────────────────────
-
-let contadorVeiculo = 0;
-
-async function criarVeiculoViaApi(
-  app: INestApplication,
-  token: string,
-  overrides: Record<string, unknown> = {},
-): Promise<Record<string, unknown>> {
-  contadorVeiculo++;
-  const idx = String(contadorVeiculo).padStart(4, '0');
-  const placa = `TST${idx.slice(0, 4)}`;
-  // Formato ABC1234: 3 letras + 4 digitos
-  const placaGerada = `TST${idx}`;
-
-  const dados = {
-    placa: placaGerada,
-    renavam: `${Date.now()}${contadorVeiculo}`,
-    proprietario: 'Proprietario Teste',
-    modelo: 'Modelo Teste',
-    ano: 2022,
-    cor: 'Prata',
-    ...overrides,
-  };
-
-  const resposta = await request(app.getHttpServer())
-    .post('/v1/veiculos')
-    .set('Authorization', `Bearer ${token}`)
-    .send(dados);
-
-  expect(resposta.status).toBe(201);
-  return resposta.body;
-}
-
-async function criarDebitoViaApi(
-  app: INestApplication,
-  token: string,
-  veiculoId: number,
-  overrides: Record<string, unknown> = {},
-): Promise<Record<string, unknown>> {
-  const dados = {
-    veiculoId,
-    tipo: 'IPVA',
-    descricao: 'Debito de teste',
-    valor: 1000,
-    percentualMulta: 10,
-    percentualJuros: 5,
-    vencimento: '2025-12-31',
-    ...overrides,
-  };
-
-  const resposta = await request(app.getHttpServer())
-    .post('/v1/debitos')
-    .set('Authorization', `Bearer ${token}`)
-    .send(dados);
-
-  expect(resposta.status).toBe(201);
-  return resposta.body;
-}
-
-function verificarEstruturaDebitoCalculado(corpo: Record<string, unknown>): void {
-  for (const campo of CAMPOS_DEBITO_CALCULADO) {
-    expect(corpo).toHaveProperty(campo);
-  }
-
-  expect(typeof corpo.id).toBe('number');
-  expect(typeof corpo.tipo).toBe('string');
-  expect(typeof corpo.descricao).toBe('string');
-  expect(typeof corpo.valor).toBe('number');
-  expect(typeof corpo.percentualMulta).toBe('number');
-  expect(typeof corpo.percentualJuros).toBe('number');
-  expect(typeof corpo.vencimento).toBe('string');
-  expect(typeof corpo.status).toBe('string');
-  expect(typeof corpo.criadoEm).toBe('string');
-  expect(typeof corpo.veiculoId).toBe('number');
-  expect(typeof corpo.valorMulta).toBe('number');
-  expect(typeof corpo.valorJuros).toBe('number');
-  expect(typeof corpo.valorTotal).toBe('number');
-}
-
-function verificarFormatoRespostaErro(
-  corpo: Record<string, unknown>,
-  codigoEsperado: number,
-): void {
-  expect(corpo).toHaveProperty('codigoStatus', codigoEsperado);
-  expect(corpo).toHaveProperty('erro');
-  expect(corpo).toHaveProperty('mensagem');
-  expect(corpo).toHaveProperty('caminho');
-  expect(corpo).toHaveProperty('metodo');
-  expect(corpo).toHaveProperty('timestamp');
-
-  expect(typeof corpo.erro).toBe('string');
-  expect(typeof corpo.caminho).toBe('string');
-  expect(typeof corpo.metodo).toBe('string');
-  expect(typeof corpo.timestamp).toBe('string');
-  expect(new Date(corpo.timestamp as string).toISOString()).toBe(corpo.timestamp);
-}
 
 // ─── Testes ──────────────────────────────────────────────────────────────────
 
@@ -354,7 +253,7 @@ describe('Debitos E2E', () => {
       expect(resposta.body.valorMulta).toBeCloseTo(100, 2);
       expect(resposta.body.valorJuros).toBeCloseTo(50, 2);
       expect(resposta.body.valorTotal).toBeCloseTo(1150, 2);
-      verificarEstruturaDebitoCalculado(resposta.body);
+      verificarSchemaEstrito(resposta.body, SCHEMA_DEBITO_CALCULADO_COM_VEICULO, 'DebitoCalculadoComVeiculo');
     });
 
     it('deve retornar 404 para id inexistente', async () => {
@@ -559,8 +458,9 @@ describe('Debitos E2E', () => {
         .set('Authorization', `Bearer ${token}`);
 
       expect(resposta.status).toBe(200);
+      verificarSchemaEstrito(resposta.body, SCHEMA_RESUMO, 'ResumoDebitos');
       expect(resposta.body.placa).toBe(veiculoResumo.placa);
-      expect(resposta.body.proprietario).toBe('Proprietario Teste');
+      expect(resposta.body.proprietario).toBe('Proprietário Teste');
       expect(resposta.body.totalDebitos).toBe(2);
       expect(resposta.body.valorTotal).toBeCloseTo(1650, 2);
       expect(resposta.body.porTipo.IPVA).toBeCloseTo(1150, 2);
@@ -576,6 +476,7 @@ describe('Debitos E2E', () => {
         .set('Authorization', `Bearer ${token}`);
 
       expect(resposta.status).toBe(200);
+      verificarSchemaEstrito(resposta.body, SCHEMA_RESUMO, 'ResumoDebitos');
       expect(resposta.body.totalDebitos).toBe(0);
       expect(resposta.body.valorTotal).toBe(0);
       expect(resposta.body.porTipo).toEqual({});

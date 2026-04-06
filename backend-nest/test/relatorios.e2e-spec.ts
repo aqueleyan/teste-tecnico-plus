@@ -1,93 +1,27 @@
 import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { criarAppTeste, limparBanco, loginComoAdmin } from './setup-e2e';
-
-// ─── Constantes ──────────────────────────────────────────────────────────────
-
-const CAMPOS_ITEM_INADIMPLENCIA = [
-  'placa', 'proprietario', 'modelo', 'totalDebitosVencidos', 'valorTotalVencido',
-] as const;
-
-const CAMPOS_RELATORIO_INADIMPLENCIA = ['veiculos', 'totalVeiculos', 'valorTotalGeral'] as const;
+import {
+  gerarPlacaUnica,
+  criarVeiculoViaApi as criarVeiculoBase,
+  criarDebitoViaApi,
+  verificarFormatoRespostaErro,
+  verificarSchemaEstrito,
+  SCHEMA_RELATORIO_INADIMPLENCIA,
+  SCHEMA_ITEM_INADIMPLENCIA,
+} from './helpers';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
-let contadorVeiculo = 0;
-
-function gerarPlacaUnica(): string {
-  contadorVeiculo++;
-  const digitos = String(contadorVeiculo).padStart(4, '0');
-  return `REL${digitos}`;
-}
-
+/**
+ * Wrapper que gera placas com prefixo REL para isolamento via filtrarVeiculosCriados.
+ */
 async function criarVeiculoViaApi(
   app: INestApplication,
   token: string,
   overrides: Record<string, unknown> = {},
 ): Promise<Record<string, unknown>> {
-  const placa = gerarPlacaUnica();
-
-  const dados = {
-    placa,
-    renavam: `${Date.now()}${contadorVeiculo}`,
-    proprietario: 'Proprietário Teste',
-    modelo: 'Modelo Teste',
-    ano: 2022,
-    cor: 'Prata',
-    ...overrides,
-  };
-
-  const resposta = await request(app.getHttpServer())
-    .post('/v1/veiculos')
-    .set('Authorization', `Bearer ${token}`)
-    .send(dados);
-
-  expect(resposta.status).toBe(201);
-  return resposta.body;
-}
-
-async function criarDebitoViaApi(
-  app: INestApplication,
-  token: string,
-  veiculoId: number,
-  overrides: Record<string, unknown> = {},
-): Promise<Record<string, unknown>> {
-  const dados = {
-    veiculoId,
-    tipo: 'IPVA',
-    descricao: 'Débito de teste',
-    valor: 1000,
-    percentualMulta: 10,
-    percentualJuros: 5,
-    vencimento: '2025-12-31',
-    ...overrides,
-  };
-
-  const resposta = await request(app.getHttpServer())
-    .post('/v1/debitos')
-    .set('Authorization', `Bearer ${token}`)
-    .send(dados);
-
-  expect(resposta.status).toBe(201);
-  return resposta.body;
-}
-
-function verificarFormatoRespostaErro(
-  corpo: Record<string, unknown>,
-  codigoEsperado: number,
-): void {
-  expect(corpo).toHaveProperty('codigoStatus', codigoEsperado);
-  expect(corpo).toHaveProperty('erro');
-  expect(corpo).toHaveProperty('mensagem');
-  expect(corpo).toHaveProperty('caminho');
-  expect(corpo).toHaveProperty('metodo');
-  expect(corpo).toHaveProperty('timestamp');
-
-  expect(typeof corpo.erro).toBe('string');
-  expect(typeof corpo.caminho).toBe('string');
-  expect(typeof corpo.metodo).toBe('string');
-  expect(typeof corpo.timestamp).toBe('string');
-  expect(new Date(corpo.timestamp as string).toISOString()).toBe(corpo.timestamp);
+  return criarVeiculoBase(app, token, { placa: gerarPlacaUnica('REL'), ...overrides });
 }
 
 /**
@@ -198,14 +132,7 @@ describe('Relatórios E2E', () => {
           .set('Authorization', `Bearer ${token}`);
 
         expect(resposta.status).toBe(200);
-
-        for (const campo of CAMPOS_RELATORIO_INADIMPLENCIA) {
-          expect(resposta.body).toHaveProperty(campo);
-        }
-
-        expect(Array.isArray(resposta.body.veiculos)).toBe(true);
-        expect(typeof resposta.body.totalVeiculos).toBe('number');
-        expect(typeof resposta.body.valorTotalGeral).toBe('number');
+        verificarSchemaEstrito(resposta.body, SCHEMA_RELATORIO_INADIMPLENCIA, 'RelatorioInadimplencia');
       });
 
       it('deve incluir apenas veículos com débitos VENCIDOS', async () => {
@@ -308,15 +235,7 @@ describe('Relatórios E2E', () => {
         const veiculos = resposta.body.veiculos as Array<Record<string, unknown>>;
 
         for (const item of veiculos) {
-          for (const campo of CAMPOS_ITEM_INADIMPLENCIA) {
-            expect(item).toHaveProperty(campo);
-          }
-
-          expect(typeof item.placa).toBe('string');
-          expect(typeof item.proprietario).toBe('string');
-          expect(typeof item.modelo).toBe('string');
-          expect(typeof item.totalDebitosVencidos).toBe('number');
-          expect(typeof item.valorTotalVencido).toBe('number');
+          verificarSchemaEstrito(item as Record<string, unknown>, SCHEMA_ITEM_INADIMPLENCIA, 'ItemInadimplencia');
         }
 
         const itemA = veiculos.find((v) => v.placa === veiculoA.placa);
@@ -373,12 +292,7 @@ describe('Relatórios E2E', () => {
         expect(placas).not.toContain(veiculoSemVencidos.placa);
 
         // Verificar estrutura mantém-se correta mesmo sem nossos veículos
-        for (const campo of CAMPOS_RELATORIO_INADIMPLENCIA) {
-          expect(resposta.body).toHaveProperty(campo);
-        }
-        expect(Array.isArray(resposta.body.veiculos)).toBe(true);
-        expect(typeof resposta.body.totalVeiculos).toBe('number');
-        expect(typeof resposta.body.valorTotalGeral).toBe('number');
+        verificarSchemaEstrito(resposta.body, SCHEMA_RELATORIO_INADIMPLENCIA, 'RelatorioInadimplencia');
 
         // totalVeiculos deve bater com o tamanho do array
         expect(resposta.body.totalVeiculos).toBe(resposta.body.veiculos.length);

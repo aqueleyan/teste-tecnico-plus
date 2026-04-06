@@ -2,6 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import * as jwt from 'jsonwebtoken';
 import { criarAppTeste, limparBanco, loginComoAdmin } from './setup-e2e';
+import { verificarFormatoRespostaErro, verificarSchemaEstrito, SCHEMA_LOGIN } from './helpers';
 
 // ─── Constantes ──────────────────────────────────────────────────────────────
 
@@ -38,24 +39,6 @@ function gerarTokenExpirado(): string {
   );
 }
 
-function verificarFormatoRespostaErro(
-  corpo: Record<string, unknown>,
-  codigoEsperado: number,
-): void {
-  expect(corpo).toHaveProperty('codigoStatus', codigoEsperado);
-  expect(corpo).toHaveProperty('erro');
-  expect(corpo).toHaveProperty('mensagem');
-  expect(corpo).toHaveProperty('caminho');
-  expect(corpo).toHaveProperty('metodo');
-  expect(corpo).toHaveProperty('timestamp');
-
-  expect(typeof corpo.erro).toBe('string');
-  expect(typeof corpo.caminho).toBe('string');
-  expect(typeof corpo.metodo).toBe('string');
-  expect(typeof corpo.timestamp).toBe('string');
-  expect(new Date(corpo.timestamp as string).toISOString()).toBe(corpo.timestamp);
-}
-
 // ─── Testes ──────────────────────────────────────────────────────────────────
 
 describe('Autenticação E2E', () => {
@@ -80,8 +63,7 @@ describe('Autenticação E2E', () => {
           .send(CREDENCIAIS_ADMIN);
 
         expect(resposta.status).toBe(201);
-        expect(resposta.body).toHaveProperty('token');
-        expect(Object.keys(resposta.body)).toHaveLength(1);
+        verificarSchemaEstrito(resposta.body, SCHEMA_LOGIN, 'Login');
 
         const segmentos = resposta.body.token.split('.');
         expect(segmentos).toHaveLength(3);
