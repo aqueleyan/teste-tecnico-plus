@@ -442,3 +442,313 @@ O frontend tratava erros de forma inconsistente: mensagens genéricas inline em 
 - `frontend/src/components/VeiculoCard.tsx` (toast + indicador visual de erro)
 - `frontend/src/components/DebitosList.tsx` (toast sucesso/erro ao quitar)
 - `frontend/src/app/veiculo/[placa]/page.tsx` (toast aviso no refetch pós-quitar)
+
+---
+
+# Testes adicionais
+
+---
+
+## Infraestrutura de testes
+
+### Configuração do Jest
+
+O projeto não possuía nenhuma infraestrutura de testes antes da melhoria M1. Foram instalados `jest`, `ts-jest` e `@types/jest` como devDependencies, e criado um `jest.config.ts` com **dois projetos separados**:
+
+| Projeto | displayName | testMatch | Timeout |
+|---|---|---|---|
+| Unitários | `unit` | `**/*.spec.ts` (exclui `test/`) | padrão (5s) |
+| E2E | `e2e` | `**/test/**/*.e2e-spec.ts` | 15000ms |
+
+Ambos os projetos usam `ts-jest` com `moduleNameMapper` mapeando `src/` para os path aliases do `tsconfig.json`. Isso permite que os testes importem diretamente como `import { DebitoService } from 'src/debito/aplicacao/service/Debito.service'` sem precisar de caminhos relativos.
+
+O comando `npm test` executa **ambos os projetos** (unitários + e2e) em sequência. `npm run test:cov` gera relatório de cobertura.
+
+### Supertest e a infraestrutura E2E
+
+Os testes end-to-end utilizam **Supertest** — uma biblioteca que permite fazer requisições HTTP contra uma instância da aplicação NestJS **sem subir um servidor real em uma porta**. O fluxo funciona assim:
+
+1. **`setup-e2e.ts`** cria a aplicação NestJS com `Test.createTestingModule()`, substituindo o banco SQLite em disco por um **sql.js puramente em memória** (sem `autoSave`, sem arquivo em disco). Isso garante isolamento total: cada suíte e2e opera em um banco independente, sem interferir no banco de desenvolvimento.
+
+2. **`criarAppTeste()`** replica a configuração do `main.ts` (ValidationPipe com `whitelist: true` e `transform: true`, URI versioning) para que os testes se comportem exatamente como a API em produção.
+
+3. **`loginComoAdmin()`** faz um POST para `/v1/auth/login` com as credenciais de seed e retorna o token JWT. Cada suíte chama essa função no `beforeAll` para obter um token fresco.
+
+4. **`limparBanco()`** limpa todas as tabelas na ordem correta de FK (debitos → veiculos → usuarios), depois re-executa `onModuleInit()` para re-semear os dados base. Isso permite que cada `describe` principal resete o estado quando necessário.
+
+5. **Supertest** recebe `app.getHttpServer()` e faz requisições encadeadas com `.get()`, `.post()`, `.patch()`, `.set('Authorization', ...)`, `.send()`, `.query()`. O resultado é uma resposta com `.status` e `.body` que podem ser validados com matchers do Jest.
+
+Essa arquitetura permite executar **dezenas de testes e2e** em poucos segundos, sem overhead de rede real, e com total controle sobre o estado do banco entre os testes.
+
+### Helpers compartilhados (Fase 1 do plano de elevação)
+
+Para eliminar duplicação entre os 4 arquivos e2e, foram extraídos helpers para `test/helpers/`:
+
+| Arquivo | Conteúdo | Motivação |
+|---|---|---|
+| `test/helpers/fabricas.ts` | `criarVeiculoViaApi()`, `criarDebitoViaApi()`, `gerarPlacaUnica()` | Funções fábrica que criam entidades via API com defaults sensatos e overrides opcionais. O **contador atômico global** (`contadorGlobal`) garante placas únicas entre todos os arquivos de teste, evitando conflitos de UNIQUE. |
+| `test/helpers/verificadores.ts` | `verificarFormatoRespostaErro()`, `verificarEstruturaVeiculo()`, `verificarEstruturaPaginacao()`, `verificarEstruturaDebitoCalculado()` | Funções de asserção reutilizáveis que verificam a presença e o tipo de todos os campos obrigatórios de cada formato de resposta. Garantem consistência do contrato da API. |
+| `test/helpers/constantes.ts` | `PLACA_INEXISTENTE`, `ID_INEXISTENTE`, `PLACAS_INVALIDAS`, `MENSAGEM_PLACA_INVALIDA`, `CAMPOS_*`, `TIPOS_DEBITO`, `STATUS_DEBITO` | Centraliza valores de teste e listas de campos obrigatórios. Evita strings mágicas espalhadas pelos testes. |
+
+---
+
+## T1 — Testes unitários: DebitoService
+
+**Localização:** `backend-nest/src/debito/aplicacao/service/Debito.service.spec.ts`
+
+**Quantidade:** ~40 casos de teste em 7 grupos (`calcularTotais`, `listarPorPlaca`, `buscarPorId`, `criar`, `atualizarStatus`, `quitar`, `resumo`)
+
+**Abordagem de mock:** O service é instanciado com mocks manuais dos repositórios (`jest.Mocked<IDebitoRepository>` e `jest.Mocked<IVeiculoRepository>`) — sem `TestingModule`. Isso comunica explicitamente que os testes verificam **lógica de negócio pura**, sem dependência de banco de dados ou framework.
+
+**Fábricas de dados:** Funções `criarDebito()`, `criarVeiculo()` e `criarCriarDebitoDto()` com `Partial` overrides. Todos os defaults são intencionais: `valor: 1000` (aritmética mental trivial), percentuais zerados (cada teste opta explicitamente no que testa).
+
+**O que cada grupo testa:**
+
+- **`calcularTotais` (13 testes):** Função pura central ao domínio financeiro. Cobre: sem acréscimos, apenas multa, apenas juros, ambos, valor zero, percentuais fracionários (2.5%, 1.75%), valores elevados (~R$1M com `toBeCloseTo`), valor em centavos (R$0.01), preservação de campos originais (`toMatchObject`), e cálculo parametrizado para todos os `TipoDebito` via `it.each`.
+
+- **`listarPorPlaca` (5 testes):** Verifica que o `veiculoId` é injetado no command antes de listar, que os totais são calculados nos débitos retornados, lista vazia, repasse de filtros (status/tipo), e que `NotFoundException` é lançada com a placa na mensagem quando o veículo não existe. Também verifica que o repositório de débitos **não é consultado** se o veículo não existe (guarda contra queries desnecessárias).
+
+- **`buscarPorId` (3 testes):** Verifica retorno com totais calculados, chamada correta ao repository, e `NotFoundException` com o id na mensagem.
+
+- **`criar` (5 testes):** Verifica a **ordem de execução** (busca veículo antes de inserir, usando `invocationCallOrder`), aplicação de defaults (`status: PENDENTE`, percentuais zerados), respeito a valores explícitos, retorno com totais calculados, e `NotFoundException` sem chamar `inserir` quando o veículo não existe.
+
+- **`atualizarStatus` (4 testes):** Verifica chamada ao repository com parâmetros corretos, aceitação de todos os 3 status via `it.each`, e `NotFoundException` quando o repository retorna `false`.
+
+- **`quitar` (5 testes):** Cobre os 3 caminhos: PENDENTE → PAGO, VENCIDO → PAGO (permitido), e PAGO → `ConflictException`. Verifica ordem de operações (busca antes de atualizar) e que `atualizar` **não é chamado** quando já está pago.
+
+- **`resumo` (7 testes):** Verifica retorno com placa/proprietário/contagem, agregação por tipo com cálculos corretos de multa e juros, soma de valorTotal, agrupamento de múltiplos débitos do mesmo tipo, retorno zerado para veículo sem débitos, e `NotFoundException` sem consultar débitos quando o veículo não existe.
+
+---
+
+## T2 — Testes unitários: TratamentoGlobalExcecoesFilter
+
+**Localização:** `backend-nest/src/compartilhado/filtros/TratamentoGlobalExcecoes.filter.spec.ts`
+
+**Quantidade:** ~25 casos de teste em 7 grupos
+
+**Abordagem:** Usa mocks do `HttpAdapterHost` e `ArgumentsHost` do NestJS. O `jest.useFakeTimers()` com `jest.setSystemTime()` fixa o timestamp para asserções determinísticas. Spies no `Logger.prototype` capturam chamadas a `error` e `warn`.
+
+**O que cada grupo testa:**
+
+- **Estrutura RespostaErro (4 testes):** Verifica que a resposta contém exatamente 6 campos obrigatórios (`codigoStatus`, `erro`, `mensagem`, `caminho`, `metodo`, `timestamp`), que `caminho` e `metodo` vêm do `httpAdapter`, e que o timestamp é ISO 8601.
+
+- **HttpException com resposta string (4 testes):** Mapeia `codigoStatus` da exceção, usa a string como `mensagem`, deriva `erro` do enum `HttpStatus`, e usa "Erro" como fallback quando o status não existe no enum (ex: status 999).
+
+- **HttpException com resposta objeto (4 testes):** Extrai `error` e `message` do objeto, usa `HttpStatus` como fallback quando `obj.error` é ausente, usa `excecao.message` como fallback quando `obj.message` é ausente.
+
+- **HttpException com array de validação (1 teste):** Preserva arrays de mensagens do `ValidationPipe` (ex: `["placa deve ser uma string", "proprietario não pode ser vazio"]`).
+
+- **QueryFailedError (4 testes):** Detecta violações de restrição (UNIQUE, FK, NOT NULL) via regex em 6 variantes de mensagens de driver (SQLite e PostgreSQL) e retorna 409. Erros de query genéricos retornam 500 com mensagem "Erro interno do servidor" (sem vazar detalhes do SQL).
+
+- **EntityNotFoundError (2 testes):** Retorna 404 com a mensagem original da exceção.
+
+- **Logger (6 testes):** Erros 5xx chamam `logger.error` com stack trace; erros 4xx chamam `logger.warn` com mensagem. Primitivos lançados como exceção (`throw 'string'`, `throw 42`) são tratados como 500 com `String(excecao)`.
+
+---
+
+## T3 — Testes unitários: PlacaVeicularPipe
+
+**Localização:** `backend-nest/src/compartilhado/pipes/PlacaVeicular.pipe.spec.ts`
+
+**Quantidade:** ~18 casos de teste em 4 grupos
+
+**O que testa:**
+
+- **Placas válidas formato antigo (4 cenários):** Verifica que `transform()` aceita e normaliza para uppercase: `abc1234 → ABC1234`, `AbC1234 → ABC1234`, etc.
+
+- **Placas válidas formato Mercosul (5 cenários):** Idem para placas com letra na 5ª posição: `abc1d23 → ABC1D23`, `def5h78 → DEF5H78`.
+
+- **Placas inválidas (14 cenários via `it.each`):** Hífen, apenas números, apenas letras, 2 ou 4 letras iniciais, 6 ou 8 caracteres, espaço no início/meio/fim, caractere especial, string vazia, somente espaços. Todos devem lançar `BadRequestException` com a mensagem da constante centralizada.
+
+- **Valores nulos/indefinidos (2 testes):** `null` e `undefined` lançam `TypeError` (porque `.toUpperCase()` executa antes da validação regex). Esses testes **documentam o comportamento real** — na prática, pipes do NestJS nunca recebem `null`/`undefined` em runtime, mas os testes garantem que não há crash silencioso.
+
+---
+
+## T4 — Testes unitários: EhPlacaVeicular (decorador class-validator)
+
+**Localização:** `backend-nest/src/compartilhado/dominio/decoradores/EhPlacaVeicular.decorador.spec.ts`
+
+**Quantidade:** ~25 casos de teste em 5 grupos
+
+**Abordagem:** Usa DTOs de teste (`PlacaTesteDto`, `PlacaComMensagemCustomizadaDto`) com o decorador aplicado, e invoca `validate()` do `class-validator` diretamente.
+
+**O que testa:**
+
+- **Placas válidas (7 cenários via `it.each`):** Ambos os formatos (antigo e Mercosul), maiúscula, minúscula, mixed case.
+
+- **Placas inválidas (14 cenários via `it.each`):** Mesma matriz do pipe, verificando que `validate()` retorna exatamente 1 erro na propriedade `placa` com a mensagem da constante.
+
+- **Valores não-string (6 cenários):** `null`, `undefined`, número, boolean, objeto, array. Todos rejeitados.
+
+- **Mensagem de erro (2 testes):** Usa a mensagem padrão da constante por default e permite sobrescrita via opções (`{ message: 'Mensagem customizada de teste' }`).
+
+- **Registro do validador (1 teste):** Confirma que o constraint é registrado com o nome `ehPlacaVeicular`.
+
+---
+
+## T5 — Testes unitários: VeiculoService
+
+**Localização:** `backend-nest/src/veiculo/aplicacao/service/Veiculo.service.spec.ts`
+
+**Quantidade:** ~13 casos de teste em 3 grupos
+
+**Abordagem:** Mock manual do `IVeiculoRepository`. Fábricas `criarVeiculo()` e `criarVeiculoDto()` com defaults.
+
+**O que testa:**
+
+- **`listar` (3 testes):** Verifica delegação direta ao repository (repassa command integralmente), retorna resposta paginada sem transformação (`toBe` — referência idêntica), e lista vazia.
+
+- **`buscarPorPlaca` (4 testes):** Retorno do veículo encontrado, chamada única ao repository, `NotFoundException` com placa na mensagem, e parametrização via `it.each` com 3 placas diferentes para garantir que a placa sempre aparece no erro.
+
+- **`criar` (5 testes):** Verifica ordem de execução (busca duplicidade antes de inserir via `invocationCallOrder`), retorno do veículo criado, repasse integral do DTO ao `inserir`, `ConflictException` sem chamar `inserir` quando a placa já existe, e parametrização com 3 placas para a mensagem de conflito.
+
+---
+
+## T6 — Testes unitários: RelatorioService
+
+**Localização:** `backend-nest/src/relatorio/aplicacao/service/Relatorio.service.spec.ts`
+
+**Quantidade:** ~14 casos de teste em 5 grupos
+
+**Abordagem:** Mock do `Repository<Debito>` do TypeORM (apenas o método `find`). Fábricas `criarVeiculo()` e `criarDebitoVencido()` — esta última já vem com `status: VENCIDO` e relação `veiculo` preenchida, refletindo o que o `find({ relations: ['veiculo'] })` retorna na implementação real.
+
+**O que testa:**
+
+- **Sem débitos vencidos (4 testes):** Lista vazia, totalVeiculos zero, valorTotalGeral zero, e verificação de que o `find` é chamado com `{ where: { status: VENCIDO }, relations: ['veiculo'] }`.
+
+- **Único veículo com débitos (3 testes):** Contagem correta, cálculo de `valorTotalVencido` aplicando multa e juros (1000 com 10%+5% = 1150 + 500 com 20%+2% = 610, total 1760).
+
+- **Múltiplos veículos (4 testes):** Agrupamento por veículo, **ordenação por `valorTotalVencido` decrescente**, contagem de veículos distintos, e soma de `valorTotalGeral`.
+
+- **Fórmula de cálculo (3 testes):** Percentuais fracionários (2.5%+1.75% sobre R$1234.56), valor base sem acréscimos, e acumulação de 3 débitos do mesmo veículo com cálculos independentes.
+
+- **Estrutura de retorno (2 testes):** Verifica presença de placa/proprietário/modelo em cada item, e que o retorno contém exatamente `veiculos`, `totalVeiculos` e `valorTotalGeral`.
+
+---
+
+## T7 — Testes E2E: Autenticação
+
+**Localização:** `backend-nest/test/auth.e2e-spec.ts`
+
+**Quantidade:** ~16 casos de teste em 5 grupos
+
+**O que testa:**
+
+- **Login com credenciais válidas (2 testes):** Retorna 201 com token JWT de 3 segmentos, e o token é funcional (acesso a rota protegida retorna 200).
+
+- **Login com credenciais inválidas (3 testes):** 401 para email inexistente, 401 para senha incorreta, e **mesma mensagem para ambos** (anti-enumeração de usuários — impede que um atacante descubra quais emails estão cadastrados).
+
+- **Validação do body (7 testes):** Body vazio, email ausente, senha ausente, email com formato inválido, senha vazia, múltiplos erros simultâneos, e campos extras ignorados pelo `whitelist`.
+
+- **Proteção de rotas (4 testes):** Sem token (401 para 3 rotas protegidas via `it.each`), token malformado ("nao-eh-um-jwt", "abc.def.ghi"), token com segredo errado (assinado com chave diferente), e token expirado (gerado com `expiresIn: '0s'`).
+
+- **Rota pública (1 teste):** Login é acessível sem token.
+
+---
+
+## T8 — Testes E2E: Veículos
+
+**Localização:** `backend-nest/test/veiculos.e2e-spec.ts`
+
+**Quantidade:** ~30 casos de teste em 5 grupos
+
+**O que testa:**
+
+- **Listagem padrão (3 testes):** Retorna 200 com estrutura paginada, 8 veículos do seed, e todos os campos obrigatórios via `verificarEstruturaVeiculo`.
+
+- **Paginação (6 testes):** Defaults `page=1, limit=10`, respeito ao limit informado, segunda página, data vazio quando página excede total, total correto independente da página, `limit=1`.
+
+- **Filtros (11 testes):** Proprietário (nome completo, parcial LIKE, case-insensitive, inexistente, total filtrado). Modelo (exato, parcial, inexistente). Faixa de ano (`anoMin`, `anoMax`, combinados, nenhum resultado). Combinação de filtros (proprietário + ano, modelo + paginação).
+
+- **Busca por placa (7 testes):** Dados corretos, campos obrigatórios, formato Mercosul, normalização minúscula → maiúscula via pipe, 404 com `RespostaErro`, placa na mensagem de erro, e **6 formatos inválidos** via `it.each` (números antes de letras, 2/4 letras iniciais, hífen, apenas dígitos, alternados).
+
+- **Criação POST (10 testes):** 201 com dados corretos e estrutura validada, normalização da placa via DTO, persistência verificável por GET, 409 para duplicata, body vazio, placa ausente, placa inválida, ano < 1950, ano > atual+1, ano float, múltiplos erros, e whitelist de campos extras.
+
+---
+
+## T9 — Testes E2E: Débitos
+
+**Localização:** `backend-nest/test/debitos.e2e-spec.ts`
+
+**Quantidade:** ~27 casos de teste em 7 grupos
+
+**Estratégia de isolamento:** Cada `describe` principal executa `limparBanco()` no `beforeAll` ou `beforeEach`, criando seus próprios veículos e débitos via API. Isso garante que os testes não dependem de IDs ou dados específicos do seed.
+
+**O que testa:**
+
+- **Criação POST (10 testes):** 201 com cálculos corretos (valorMulta/valorJuros/valorTotal), defaults quando omitidos, todos os 4 `TipoDebito` via `it.each`, todos os 3 `StatusDebito` via `it.each`, veiculoId inexistente (404), e validação do body (vazio, sem veiculoId, tipo inválido, valor negativo, data inválida).
+
+- **Busca por ID (2 testes):** 200 com cálculos corretos e estrutura validada, 404 para ID inexistente.
+
+- **Listagem por placa (8 testes):** Todos os débitos do veículo, cálculos corretos por descrição, filtro por status (PENDENTE, VENCIDO), filtro por tipo (IPVA, MULTA), filtros combinados (tipo + status), array vazio, 404 para placa inexistente, 400 para 3 formatos inválidos via `it.each`.
+
+- **Resumo (3 testes):** Estrutura completa com placa/proprietário/totalDebitos/valorTotal/porTipo, resumo vazio para veículo sem débitos, 404 para placa inexistente.
+
+- **Atualização de status PATCH (4 testes com `beforeEach`):** PENDENTE → VENCIDO verificado por GET subsequente, PENDENTE → PAGO verificado por GET, 404 para ID inexistente, 400 para status inválido. O `beforeEach` reseta o banco antes de **cada teste**, garantindo que mutações não afetam testes vizinhos.
+
+- **Quitação PATCH (4 testes com `beforeEach`):** PENDENTE → PAGO verificado por GET, VENCIDO → PAGO, dupla quitação (segundo retorna 409), 404 para ID inexistente.
+
+- **Proteção JWT (6 testes):** Todas as 6 rotas de débitos via `it.each` retornam 401 sem token.
+
+---
+
+## T10 — Testes E2E: Relatórios
+
+**Localização:** `backend-nest/test/relatorios.e2e-spec.ts`
+
+**Quantidade:** ~10 casos de teste em 3 grupos
+
+**Estratégia de isolamento:** Usa `filtrarVeiculosCriados()` para filtrar veículos do relatório pelo prefixo de placa `REL`, isolando os dados controlados pelos testes dos dados do seed. Isso permite validar contagens e valores exatos sem depender da composição do seed.
+
+**O que testa:**
+
+- **Com dados controlados (7 testes):** Cria 3 veículos com 5 débitos (2 VENCIDOS do veículo A, 1 VENCIDO do veículo B, 1 PAGO do veículo C, 1 PENDENTE do veículo A). Verifica: estrutura do relatório, apenas veículos com VENCIDOS incluídos (A e B sim, C não), ordenação por valorTotalVencido decrescente (B=2100 antes de A=1650), contagem por veículo (A=2, B=1), cálculos com multa e juros, soma do valorTotalGeral (3750), e presença de placa/proprietário/modelo. Também verifica que débitos PENDENTE e PAGO **não inflam** a contagem.
+
+- **Sem débitos vencidos (1 teste):** Veículo com apenas débito PAGO não aparece no relatório. Verifica que a estrutura de retorno permanece consistente e que `totalVeiculos === veiculos.length`.
+
+- **Proteção JWT (1 teste):** 401 sem token.
+
+---
+
+## T11 — Testes E2E: Saúde (smoke test)
+
+**Localização:** `backend-nest/test/saude.e2e-spec.ts`
+
+**Quantidade:** 3 casos de teste
+
+**Por que existe:** É um smoke test que valida que a infraestrutura E2E (`criarAppTeste`, `loginComoAdmin`, `limparBanco`) funciona corretamente antes dos testes de domínio. Se esse teste falha, todos os demais e2e também falharão — serve como primeiro ponto de diagnóstico.
+
+**O que testa:**
+
+- Autenticação do admin retorna token JWT válido de 3 segmentos
+- `limparBanco()` consegue limpar e re-semear com sucesso (login funciona após)
+- Rota protegida retorna 401 sem token
+
+---
+
+## Resumo quantitativo
+
+| Categoria | Arquivo | Testes |
+|---|---|---|
+| Unitário | `Debito.service.spec.ts` | ~40 |
+| Unitário | `TratamentoGlobalExcecoes.filter.spec.ts` | ~25 |
+| Unitário | `PlacaVeicular.pipe.spec.ts` | ~18 |
+| Unitário | `EhPlacaVeicular.decorador.spec.ts` | ~25 |
+| Unitário | `Veiculo.service.spec.ts` | ~13 |
+| Unitário | `Relatorio.service.spec.ts` | ~14 |
+| E2E | `saude.e2e-spec.ts` | 3 |
+| E2E | `auth.e2e-spec.ts` | ~16 |
+| E2E | `veiculos.e2e-spec.ts` | ~30 |
+| E2E | `debitos.e2e-spec.ts` | ~27 |
+| E2E | `relatorios.e2e-spec.ts` | ~10 |
+| **Total** | | **~221** |
+
+### Padrões adotados em todos os testes
+
+- **Nomenclatura em português:** Nomes de `describe` e `it` em português, alinhados com o restante do projeto
+- **Arrange-Act-Assert implícito:** Cada teste segue a sequência: preparar dados → executar operação → verificar resultado, sem comentários explícitos separando as fases
+- **`it.each` para parametrização:** Evita duplicação de testes que variam apenas nos dados de entrada (formatos de placa, tipos de débito, status, HTTP status codes)
+- **`toBeCloseTo` para ponto flutuante:** Usado em cálculos financeiros para evitar falsos negativos de precisão IEEE 754
+- **`invocationCallOrder` para ordem de execução:** Garante que operações de validação ocorrem antes de operações de persistência (ex: buscar veículo antes de inserir débito)
+- **Verificação negativa:** Testes verificam que operações subsequentes **não são chamadas** quando uma condição de guarda falha (ex: `expect(repository.inserir).not.toHaveBeenCalled()`)
+- **Isolamento via `beforeEach`/`beforeAll`:** Testes mutativos (quitação, atualização de status) usam `beforeEach` com `limparBanco()` para garantir estado limpo; testes de leitura compartilham setup via `beforeAll`
