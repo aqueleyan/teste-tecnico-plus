@@ -19,8 +19,8 @@ import { StatusDebito } from './debito/dominio/enuns/StatusDebito.enum';
     CompartilhadoModule,
     TypeOrmModule.forRoot({
       type: 'sqljs',
-      autoSave: true,
-      location: process.env.DB_PATH || './database.sqlite',
+      autoSave: !!process.env.DB_PATH,
+      ...(process.env.DB_PATH ? { location: process.env.DB_PATH } : {}),
       entities: [Usuario, Veiculo, Debito],
       synchronize: true,
     }),

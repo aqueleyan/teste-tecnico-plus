@@ -1,6 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication, ValidationPipe, VersioningType } from '@nestjs/common';
-import { TypeOrmModule } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import request from 'supertest';
 import { AppModule } from 'src/app.module';
@@ -16,27 +15,11 @@ import { Debito } from 'src/debito/dominio/entity/Debito.entity';
  * O seed de dados é executado automaticamente via `AppModule.onModuleInit()`.
  */
 export async function criarAppTeste(): Promise<INestApplication> {
+  delete process.env.DB_PATH;
+
   const modulo: TestingModule = await Test.createTestingModule({
     imports: [AppModule],
-  })
-    .overrideModule(
-      TypeOrmModule.forRoot({
-        type: 'sqljs',
-        autoSave: true,
-        location: process.env.DB_PATH || './database.sqlite',
-        entities: [Usuario, Veiculo, Debito],
-        synchronize: true,
-      }),
-    )
-    .useModule(
-      TypeOrmModule.forRoot({
-        type: 'sqljs',
-        autoSave: false,
-        entities: [Usuario, Veiculo, Debito],
-        synchronize: true,
-      }),
-    )
-    .compile();
+  }).compile();
 
   const app = modulo.createNestApplication();
 
